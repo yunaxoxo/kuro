@@ -5,3 +5,5 @@ web/public/pkg/
 *.wasm
 .DS_Store
 .playwright-mcp/
+
+# generated knowledge graph
