@@ -11,8 +11,6 @@ export function Header({ wb, onRun, replayOnly }: { wb: Workbench; onRun: () => 
         <h1 className="wordmark" translate="no">
           <Mark />
           kuro
-          {/* Shown from 1280 so a cold visitor knows what this is; read out everywhere. */}
-          <span className="tagline">Rust → WebAssembly compiler</span>
         </h1>
         {mode && (
           <span className="brand-mode" data-mode={mode} title={wb.note ?? "Compiled and run by the Rust backend"}>

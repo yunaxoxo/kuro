@@ -24,19 +24,6 @@
   letter-spacing: 0.02em;
 }
 
-/* What kuro is, for a cold visitor: after a hairline tick, in the caption face. Read out at every size, shown from 1280. */
-.tagline {
-  position: relative;
-  padding-left: 12px;
-  font-family: var(--font-ui);
-  font-size: var(--fs-label);
-  font-weight: 400;
-  letter-spacing: 0;
-  color: var(--label);
-  white-space: nowrap;
-}
-.tagline::before { content: ""; position: absolute; left: 0; top: 50%; width: 1px; height: 14px; margin-top: -7px; background: var(--hairline); }
-
 .mark-logo { flex: none; display: block; width: max(14px, round(down, 0.875em, 14px)); height: auto; } /* the svg box is the mark's ink: its dots sit on the text baseline, the first one on the pane edge. It follows text size in whole multiples of its 14px grid (28px at 200%), so every pixel stays square. */
 
 /* Run mode, after a 14px hairline tick: a hollow datum for a replayed sample, solid ink when the Rust compiler ran. */
@@ -143,9 +130,4 @@
   .brand { grid-column: 1; }
   .samples { grid-column: 2; grid-row: 1; justify-self: stretch; margin: 0; padding: 0; border-top: 0; }
   .run-zone { grid-column: 3; }
-}
-
-/* Below 1280 the tagline is read out only: the header has no room for it. */
-@media (max-width: 1279px) {
-  .tagline { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
 }
