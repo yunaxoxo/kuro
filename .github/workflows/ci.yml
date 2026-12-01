@@ -1,0 +1,39 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  compiler:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: compiler
+      - run: cargo check --manifest-path compiler/Cargo.toml
+      # The browser-only API (`wasm_api` in lib.rs) only compiles for wasm32.
+      - run: cargo check --manifest-path compiler/Cargo.toml --target wasm32-unknown-unknown
+      # Builds the 139 tests without running them: they fail until the stages are written.
+      # Switch to `cargo test` once all five stages are implemented.
+      - run: cargo test --manifest-path compiler/Cargo.toml --no-run
+
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
