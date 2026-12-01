@@ -9,7 +9,7 @@ import type { WorkerMessage } from "./protocol";
  */
 
 const MAX_SNAPSHOTS = 400;
-const post = (message: WorkerMessage) => (self as DedicatedWorkerGlobalScope).postMessage(message);
+const post = (message: WorkerMessage, transfer: Transferable[] = []) => (self as DedicatedWorkerGlobalScope).postMessage(message, transfer);
 
 self.onmessage = async (event: MessageEvent<{ bytes: Uint8Array }>) => {
   let memory: WebAssembly.Memory | null = null;
@@ -26,7 +26,9 @@ self.onmessage = async (event: MessageEvent<{ bytes: Uint8Array }>) => {
     const heap = Math.max(view.getInt32(0, true), 0);
     const cells = Math.max(2, Math.min(memory.buffer.byteLength, heap) >> 2);
     taken++;
-    post({ type: "snapshot", label, cells: Array.from(new Int32Array(memory.buffer, 0, cells)) });
+    // A copied typed array, handed over rather than cloned: a large heap at every print would otherwise be serialised cell by cell.
+    const copy = new Int32Array(memory.buffer.slice(0, cells * 4));
+    post({ type: "snapshot", label, cells: copy }, [copy.buffer]);
   };
 
   const print = (text: string) => {

@@ -35,12 +35,13 @@ type ViewId = "memory" | "tokens" | "bytecode";
 const VIEWS: ViewId[] = ["memory", "tokens", "bytecode"];
 
 /** Shareable UI state read from the address bar: `?sample=array_sum&view=tokens&q=while`. */
-export function readUrlState(): { sample: Sample; view: ViewId; filter: string } {
+export function readUrlState(): { sample: Sample; view: ViewId; filter: string; step: number | null } {
   const params = new URLSearchParams(window.location.search);
   const view = params.get("view");
   return {
     sample: SAMPLES.find((s) => s.id === params.get("sample")) ?? DEFAULT_SAMPLE,
     view: VIEWS.find((v) => v === view) ?? "memory",
     filter: params.get("q") ?? "",
+    step: /^\d+$/.test(params.get("step") ?? "") ? Number(params.get("step")) - 1 : null,
   };
 }

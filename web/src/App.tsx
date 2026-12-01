@@ -4,6 +4,8 @@ import { Bytecode, TokensAst } from "./components/Inspector";
 import { Diagnostics, Editor } from "./components/Editor";
 import { Memory } from "./components/Memory";
 import { Scrubber } from "./components/Scrubber";
+import { describeDiff } from "./lib/diff";
+import { lastWriter, writeHistory } from "./lib/provenance";
 import { Stdout } from "./components/Stdout";
 import { StatusBar } from "./components/StatusBar";
 import { useWorkbench, type ViewTab } from "./hooks/useWorkbench";
@@ -31,6 +33,9 @@ const isPhone = () => window.matchMedia("(max-width: 767px)").matches;
 
 export function App() {
   const wb = useWorkbench();
+  const history = useMemo(() => writeHistory(wb.trace?.steps ?? []), [wb.trace]);
+  const writerOf = useCallback((cell: number) => lastWriter(history, wb.trace?.steps ?? [], cell, wb.step), [history, wb.trace, wb.step]);
+  const runDiff = useMemo(() => (wb.before && wb.trace ? describeDiff(wb.before, wb.trace) : null), [wb.before, wb.trace]);
   const [pane, setPane] = useState<"editor" | "telemetry">("telemetry");
   const [filter, setFilter] = useState(() => readUrlState().filter);
   const filterRef = useRef<HTMLInputElement>(null);
@@ -56,8 +61,10 @@ export function App() {
   useEffect(() => {
     const params = new URLSearchParams({ sample: sampleId, view: viewTab });
     if (filter.trim()) params.set("q", filter.trim());
+    // A paused run mid-way is a moment worth sharing: the link reopens on this exact step.
+    if (!wb.playing && wb.step < stepCount - 1) params.set("step", String(wb.step + 1));
     window.history.replaceState(null, "", `?${params}${window.location.hash}`);
-  }, [sampleId, viewTab, filter]);
+  }, [sampleId, viewTab, filter, wb.playing, wb.step, stepCount]);
 
   // The view tabs are one tab stop; arrows move between them.
   const onTabKeys = (event: React.KeyboardEvent) => {
@@ -234,7 +241,7 @@ export function App() {
             )}
             {wb.tab === "memory" && (
               <>
-                <Memory step={wb.current} previous={wb.previous} index={wb.step} count={stepCount} hasErrors={hasErrors} playing={wb.playing} silent={neverWritesMemory} onBytecode={() => setTab("bytecode")} />
+                <Memory writerOf={writerOf} diff={runDiff} bounds={trace?.bounds} step={wb.current} previous={wb.previous} index={wb.step} count={stepCount} hasErrors={hasErrors} playing={wb.playing} silent={neverWritesMemory} onBytecode={() => setTab("bytecode")} />
                 <Scrubber steps={trace?.steps ?? []} step={wb.step} playing={wb.playing} onStep={wb.setStep} onPause={wb.pause} onToggle={wb.togglePlay} />
               </>
             )}

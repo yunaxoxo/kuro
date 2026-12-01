@@ -16,7 +16,7 @@ export function runModule(bytes: Uint8Array, timeoutMs = 3000): Promise<LiveRun>
   return new Promise((resolve) => {
     const worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
     const printed: string[] = [];
-    const snapshots: { label: string; cells: number[] }[] = [];
+    const snapshots: { label: string; cells: Int32Array }[] = [];
     let trap: string | null = null;
     let timedOut = false;
     let dropped = 0;
@@ -49,8 +49,8 @@ export function runModule(bytes: Uint8Array, timeoutMs = 3000): Promise<LiveRun>
   });
 }
 
-function toSteps(snapshots: { label: string; cells: number[] }[]): TraceStep[] {
-  let previous: number[] = [];
+function toSteps(snapshots: { label: string; cells: Int32Array }[]): TraceStep[] {
+  let previous: ArrayLike<number> = [];
   return snapshots.map((snap, index) => {
     const mutated: number[] = [];
     const length = Math.max(snap.cells.length, previous.length);
@@ -63,7 +63,7 @@ function toSteps(snapshots: { label: string; cells: number[] }[]): TraceStep[] {
             .slice(0, 4)
             .map(hex)
             .join(", ")}${mutated.length > 4 ? ` and ${mutated.length - 4} more` : ""}.`;
-    return { step_index: index, pc: 0, op: snap.label, narration, memory_i32: snap.cells, mutated_indices: mutated };
+    return { step_index: index, pc: 0, op: snap.label, narration, memory_i32: Array.from(snap.cells), mutated_indices: mutated };
   });
 }
 

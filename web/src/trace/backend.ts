@@ -5,18 +5,18 @@ import type { Diagnostic, ExecutionTrace, RunOutcome } from "./types";
 /** The module `wasm-pack build --target web` generates (see compiler/src/lib.rs `wasm_api`). */
 interface RustPkg {
   default(init: { module_or_path: string }): Promise<unknown>;
-  compile_trace(source: string): string;
+  /** `up_to` is "lex", "parse" or "typecheck"; omitted, the whole pipeline. */
+  compile_trace(source: string, up_to?: string): string;
   take_last_panic(): string | undefined;
 }
 
 const PKG_JS = "/pkg/kuro.js";
 const PKG_WASM = "/pkg/kuro_bg.wasm";
 
-/**
- * Load the Rust compiler if `npm run wasm` has been run. A fresh instance is
- * created per call: a Rust panic aborts the instance, so reusing one after a
- * `todo!()` would be unreliable.
- */
+// Each load imports the glue under a new URL: the module cache would otherwise hand back the instance a panic left broken.
+let loads = 0;
+
+/** Load a fresh instance of the Rust compiler if `npm run wasm` has been run. */
 async function loadRust(): Promise<RustPkg | null> {
   try {
     const head = await fetch(PKG_WASM, { method: "HEAD", cache: "no-store" });
@@ -25,7 +25,7 @@ async function loadRust(): Promise<RustPkg | null> {
     if (!head.ok || !type.includes("wasm")) return null;
     const stamp = `${head.headers.get("last-modified") ?? ""}${head.headers.get("content-length") ?? ""}`;
     const bust = encodeURIComponent(stamp || String(Date.now()));
-    const pkg = (await import(/* @vite-ignore */ `${PKG_JS}?v=${bust}`)) as RustPkg;
+    const pkg = (await import(/* @vite-ignore */ `${PKG_JS}?v=${bust}&i=${++loads}`)) as RustPkg;
     await pkg.default({ module_or_path: `${PKG_WASM}?v=${bust}` });
     return pkg;
   } catch (err) {
@@ -74,7 +74,8 @@ export async function compileAndRun(source: string, fallback: Sample = SAMPLES[0
     compiled = JSON.parse(rust.compile_trace(source)) as ExecutionTrace;
   } catch (err) {
     const reason = describePanic(rust.take_last_panic() ?? (err instanceof Error ? err.message : undefined));
-    return mock(reason);
+    // A later stage is unfinished: keep the furthest earlier stage that works, so a finished lexer shows live tokens.
+    return (await partial(source, reason)) ?? mock(reason);
   }
 
   if (compiled.diagnostics.length > 0 || compiled.wasm_bytes.length === 0) {
@@ -83,7 +84,30 @@ export async function compileAndRun(source: string, fallback: Sample = SAMPLES[0
 
   const run = await runModule(Uint8Array.from(compiled.wasm_bytes));
   const diagnostics: Diagnostic[] = [...compiled.diagnostics];
-  if (run.trap) diagnostics.push({ line: 1, col: 1, severity: "error", message: `The program trapped at run time: ${run.trap}` });
-  if (run.timedOut) diagnostics.push({ line: 1, col: 1, severity: "error", message: "The program ran for more than 3 seconds and was stopped." });
+  // Line 0: the host cannot tell which line trapped (only an instrumented build's kuro.sites can).
+  if (run.trap) diagnostics.push({ line: 0, col: 0, severity: "error", message: `The program trapped at run time: ${run.trap}` });
+  if (run.timedOut) diagnostics.push({ line: 0, col: 0, severity: "error", message: "The program ran for more than 3 seconds and was stopped." });
   return { trace: { ...compiled, mode: "live", stdout: run.stdout, steps: run.steps, diagnostics }, note: null };
+}
+
+const EARLIER: { stage: string; done: string }[] = [
+  { stage: "typecheck", done: "type checking" },
+  { stage: "parse", done: "parsing" },
+  { stage: "lex", done: "lexing" },
+];
+
+/** The pipeline up to the furthest stage that does not panic, on a fresh instance per attempt; null if even lexing panics. */
+async function partial(source: string, reason: string): Promise<RunOutcome | null> {
+  for (const { stage, done } of EARLIER) {
+    const rust = await loadRust();
+    if (!rust) return null;
+    try {
+      const trace = JSON.parse(rust.compile_trace(source, stage)) as ExecutionTrace;
+      const stopped: Diagnostic = { line: 0, col: 0, severity: "warning", message: `Stopped after ${done}: ${reason}.` };
+      return { trace: { ...trace, mode: "live", diagnostics: [...trace.diagnostics, stopped] }, note: null };
+    } catch {
+      rust.take_last_panic();
+    }
+  }
+  return null;
 }

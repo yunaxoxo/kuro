@@ -125,21 +125,24 @@ const OPS: Record<number, [string, Imm]> = {
   0xb7: ["f64.convert_i32_s", "none"],
 };
 
+// Plain fields rather than constructor parameter properties, so Node can run this file in the tests as is.
 class DecodeError extends Error {
-  constructor(
-    public offset: number,
-    message: string,
-  ) {
+  offset: number;
+  constructor(offset: number, message: string) {
     super(message);
+    this.offset = offset;
   }
 }
 
 class Reader {
-  constructor(
-    private bytes: Uint8Array,
-    public pos = 0,
-    public end = bytes.length,
-  ) {}
+  private bytes: Uint8Array;
+  pos: number;
+  end: number;
+  constructor(bytes: Uint8Array, pos = 0, end = bytes.length) {
+    this.bytes = bytes;
+    this.pos = pos;
+    this.end = end;
+  }
 
   get eof() {
     return this.pos >= this.end;

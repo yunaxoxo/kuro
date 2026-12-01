@@ -1,9 +1,16 @@
 import { memo, useLayoutEffect, useMemo, useRef } from "react";
 import { cellAddress, cellValue } from "../lib/format";
-import { RESERVED_CELLS, stepLabel } from "../lib/step";
-import type { TraceStep } from "../trace/types";
+import type { Writer } from "../lib/provenance";
+import { RESERVED_CELLS, stepLabel, windowStart } from "../lib/step";
+import type { Bounds, TraceStep } from "../trace/types";
 
 interface Props {
+  /** How this run differs from the one it replaced (gas, writes, steps), or null. */
+  diff?: string | null;
+  /** Which step and line last wrote a cell, up to the current step. */
+  writerOf?: (cell: number) => Writer | undefined;
+  /** `kuro.bounds`, when the run carries it. */
+  bounds?: Bounds;
   step: TraceStep | null;
   previous: TraceStep | null;
   index: number;
@@ -18,6 +25,9 @@ interface Props {
 }
 
 /** Slot name under an address: the runtime slots by name, the first array's elements by index. */
+/** Most cells drawn at once. */
+const MAX_DRAWN = 256;
+
 function slotName(cells: number[], i: number): string {
   if (i === 0) return "PTR";
   if (i === 1) return "RSV";
@@ -27,8 +37,20 @@ function slotName(cells: number[], i: number): string {
   return allocated && element < (cells[2] ?? 0) ? `[${element}]` : "";
 }
 
-export const Memory = memo(function Memory({ step, previous, index, count, hasErrors, playing, silent, onBytecode }: Props) {
+function writerNote(w: Writer | undefined): string {
+  return w ? ` · last written by ${w.line ? `line ${w.line}, ` : ""}step ${w.step}` : "";
+}
+
+export const Memory = memo(function Memory({ writerOf, diff, bounds, step, previous, index, count, hasErrors, playing, silent, onBytecode }: Props) {
   const cells = step?.memory_i32 ?? [];
+  // A big heap draws a window of cells that follows the writes; the runtime header stays in view.
+  const start = useRef(RESERVED_CELLS);
+  const span = MAX_DRAWN - RESERVED_CELLS;
+  const windowed = cells.length > MAX_DRAWN;
+  if (windowed) start.current = windowStart(cells.length, step?.mutated_indices ?? [], start.current, span);
+  const shown = windowed
+    ? [...Array(RESERVED_CELLS).keys(), ...Array.from({ length: span }, (_, k) => start.current + k)]
+    : [...cells.keys()];
   const mutated = useMemo(() => new Set(step?.mutated_indices ?? []), [step]);
   const plot = useRef<HTMLDivElement>(null);
 
@@ -54,8 +76,11 @@ export const Memory = memo(function Memory({ step, previous, index, count, hasEr
 
   // Scale to the array elements; the reserved slots are clamped so they never dwarf the data.
   const scale = useMemo(() => {
-    const data = cells.slice(RESERVED_CELLS).map(Math.abs);
-    return Math.max(...(data.length ? data : cells.map(Math.abs)), 1);
+    // A loop, not Math.max(...cells): spreading a large heap overflows the argument limit.
+    let max = 1;
+    const from = cells.length > RESERVED_CELLS ? RESERVED_CELLS : 0;
+    for (let i = from; i < cells.length; i++) max = Math.max(max, Math.abs(cells[i]));
+    return max;
   }, [cells]);
 
   const written = cells.flatMap((value, i) => (mutated.has(i) ? [`${cellAddress(i)} = ${cellValue(i, value)}`] : []));
@@ -78,6 +103,29 @@ export const Memory = memo(function Memory({ step, previous, index, count, hasEr
             Stack <span>{step.call_stack.join(" → ")}</span>
           </p>
         ) : null}
+        {windowed && (
+          <p className="readout-meta">
+            Showing{" "}
+            <span>
+              {cellAddress(shown[RESERVED_CELLS])}–{cellAddress(shown[shown.length - 1])} of {cells.length.toLocaleString("en-US")} cells
+            </span>
+          </p>
+        )}
+        {diff && (
+          <p className="readout-meta">
+            Since last run <span>{diff}</span>
+          </p>
+        )}
+        {bounds && (
+          <p className="readout-meta">
+            Bounds{" "}
+            <span>
+              {bounds.is_provably_bounded
+                ? `≤ ${bounds.max_gas_cycles.toLocaleString("en-US")} ops · ≤ ${bounds.peak_heap_bytes.toLocaleString("en-US")} B heap`
+                : "not provably bounded"}
+            </span>
+          </p>
+        )}
         {step?.gas && (
           <p className="readout-meta">
             Gas <span>{step.gas.alu + step.gas.branch} ops · {step.gas.load + step.gas.store} mem</span>
@@ -106,9 +154,10 @@ export const Memory = memo(function Memory({ step, previous, index, count, hasEr
         </div>
       ) : (
         <div className="plot" ref={plot} role="img" aria-label={summary} translate="no">
-          <div className="cells" style={{ "--n": cells.length } as React.CSSProperties}>
+          <div className="cells" style={{ "--n": shown.length } as React.CSSProperties}>
             <i className="axis" aria-hidden="true" />
-            {cells.map((value, i) => {
+            {shown.map((i) => {
+              const value = cells[i];
               const changed = mutated.has(i);
               const before = previous?.memory_i32[i] ?? 0;
               const style = {
@@ -124,8 +173,8 @@ export const Memory = memo(function Memory({ step, previous, index, count, hasEr
                   style={style}
                   data-changed={changed || undefined}
                   data-reserved={i < RESERVED_CELLS || undefined}
-                  data-divider={i === RESERVED_CELLS || undefined}
-                  title={`${cellAddress(i)} = ${cellValue(i, value)}${changed ? ` (was ${cellValue(i, before)})` : ""}`}
+                  data-divider={i === shown[RESERVED_CELLS] || undefined}
+                  title={`${cellAddress(i)} = ${cellValue(i, value)}${changed ? ` (was ${cellValue(i, before)})` : ""}${writerNote(writerOf?.(i))}`}
                 >
                   <div className="track">
                     <i className="cursor" />

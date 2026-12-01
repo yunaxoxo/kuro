@@ -18,3 +18,14 @@ export function stepLabel(step: TraceStep): string {
   if (step.op === "call main") return "Start";
   return step.op;
 }
+
+/**
+ * First data cell of the window a large heap draws, `span` cells wide. The window
+ * stays put while the step's first data write is inside it, and otherwise moves so
+ * that write sits a quarter of the way in. Always within the heap.
+ */
+export function windowStart(length: number, mutated: number[], start: number, span: number): number {
+  const write = mutated.find((i) => i >= RESERVED_CELLS);
+  const next = write !== undefined && (write < start || write >= start + span) ? write - Math.floor(span / 4) : start;
+  return Math.max(RESERVED_CELLS, Math.min(next, length - span));
+}

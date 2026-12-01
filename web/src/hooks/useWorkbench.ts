@@ -22,6 +22,10 @@ export function useWorkbench() {
   const [caret, setCaret] = useState<number | null>(null);
   const [nav, setNav] = useState<{ seq: number; start: number; end: number } | null>(null);
   const [trace, setTrace] = useState<ExecutionTrace | null>(null);
+  const [before, setBefore] = useState<{ trace: ExecutionTrace; sampleId: string } | null>(null);
+  const traceRef = useRef<ExecutionTrace | null>(null);
+  const traceSample = useRef("");
+  traceRef.current = trace;
   const [note, setNote] = useState<string | null>(null);
   /** Completed runs: lets a re-run that changes nothing visible still be acknowledged. */
   const [runs, setRuns] = useState(0);
@@ -59,7 +63,10 @@ export function useWorkbench() {
       setPlaying(false);
       const outcome = await compileAndRun(text, fallback);
       if (id !== runId.current) return;
+      // Keep the run being replaced so the Memory readout can say how the new one differs (same sample only).
+      setBefore(traceRef.current ? { trace: traceRef.current, sampleId: traceSample.current } : null);
       setTrace(outcome.trace);
+      traceSample.current = fallback.id;
       setHighlight(null);
       setNote(outcome.note);
       setRuns((n) => n + 1);
@@ -82,7 +89,10 @@ export function useWorkbench() {
 
   // First load: a fresh visit plays the run once; a shared or reloaded URL shows the finished run, paused.
   useEffect(() => {
-    void run(initial.sample.source, initial.sample, freshVisit, freshVisit);
+    // A shared link may name a step: open paused there once the run is in.
+    void run(initial.sample.source, initial.sample, freshVisit, freshVisit).then(() => {
+      if (initial.step !== null) setStepState(initial.step);
+    });
   }, [run]);
 
   // Closing the tab with unsaved edits asks first.
@@ -171,6 +181,8 @@ export function useWorkbench() {
       nav,
       navigate,
       trace,
+      /** The run this one replaced, when both are of the same sample. */
+      before: before && before.sampleId === sample.id ? before.trace : null,
       note,
       runs,
       busy,
@@ -188,7 +200,7 @@ export function useWorkbench() {
       chooseSample,
       revert,
     }),
-    [sample, source, highlight, hover, caret, nav, navigate, setSource, trace, note, runs, busy, step, lastStep, stepCount, current, previous, playing, tab, setStep, pause, togglePlay, compile, chooseSample, revert],
+    [sample, source, highlight, hover, caret, nav, navigate, setSource, trace, before, note, runs, busy, step, lastStep, stepCount, current, previous, playing, tab, setStep, pause, togglePlay, compile, chooseSample, revert],
   );
 }
 

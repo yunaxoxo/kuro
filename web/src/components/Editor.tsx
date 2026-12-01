@@ -40,7 +40,8 @@ export const Editor = memo(function Editor({ source, onChange, diagnostics, step
     }
     return starts;
   }, [lines]);
-  const errorLines = useMemo(() => new Set(diagnostics.filter((d) => d.severity === "error").map((d) => d.line)), [diagnostics]);
+  // Line 0 means "position unknown" (a runtime trap, a stage that stopped): it marks no row.
+  const errorLines = useMemo(() => new Set(diagnostics.filter((d) => d.severity === "error" && d.line > 0).map((d) => d.line)), [diagnostics]);
   const errorCols = useMemo(() => {
     const cols = new Map<number, number>();
     diagnostics.forEach((d) => d.severity === "error" && !cols.has(d.line) && cols.set(d.line, d.col));
@@ -218,8 +219,9 @@ export function Diagnostics({ diagnostics, recorded = false }: { diagnostics: Di
     <ul className="diagnostics" aria-label="Compiler diagnostics">
       {diagnostics.map((d, i) => (
         <li key={i} className="diagnostic" data-severity={d.severity}>
-          <button type="button" onClick={() => window.dispatchEvent(new CustomEvent("kuro:jump", { detail: { line: d.line, col: d.col } }))}>
-            <span className="diagnostic-pos">{recorded ? "" : `${d.line}:${d.col}`}</span>
+          {/* Line 0: the host knows something went wrong but not where, so there is nothing to jump to. */}
+          <button type="button" onClick={() => d.line > 0 && window.dispatchEvent(new CustomEvent("kuro:jump", { detail: { line: d.line, col: d.col } }))}>
+            <span className="diagnostic-pos">{recorded || d.line === 0 ? "" : `${d.line}:${d.col}`}</span>
             <span className="diagnostic-msg">
               <span className="diagnostic-kind">{d.severity === "error" ? "Error" : "Note"}</span> {d.message}
             </span>

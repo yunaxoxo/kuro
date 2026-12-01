@@ -7,6 +7,7 @@
 export type TraceMode = "live" | "mock";
 
 export interface Diagnostic {
+  /** 1-based; 0 when the host cannot place it (a runtime trap, a timeout, a stage that stopped). */
   line: number;
   col: number;
   severity: "error" | "warning";
@@ -54,6 +55,14 @@ export interface ExecutionTrace {
   ast_json: unknown;
   wasm_bytes: number[];
   steps: TraceStep[];
+  /** Static proof (`kuro.bounds`): present only once the analysis exists; shown only when present. */
+  bounds?: Bounds;
+}
+
+export interface Bounds {
+  max_gas_cycles: number;
+  peak_heap_bytes: number;
+  is_provably_bounded: boolean;
 }
 
 /** Why the workbench shows what it shows. */
