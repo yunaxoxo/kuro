@@ -16,15 +16,20 @@ source (.kr) ─▶ lexer ─▶ parser ─▶ type checker ─▶ codegen ─�
 
 **Status.** The shared types, pipeline glue, 139 tests and the workbench are complete. The five compiler stages are typed `todo!()` stubs while they are implemented; until then the workbench replays recorded runs of the sample programs and says so. The forensics profile below is specified and not built yet.
 
+**Surfaces.** kuro is a compiler first (`compiler/`, a Rust library). Two front ends sit on it, and they read the same
+contract: the browser workbench (`web/`, built) and a headless CLI (planned) for scripts, pipes and CI.
+
 ## Commands
 
 ```sh
+# CI (.github/workflows/ci.yml) runs cargo check (native and wasm32), builds the tests, npm test and npm run build.
 cargo test  --manifest-path compiler/Cargo.toml --no-fail-fast
 cargo check --manifest-path compiler/Cargo.toml
 
 cd web
 npm install
 npm run dev      # http://localhost:5173
+npm test         # workbench tests: disassembler, provenance, run diff, memory window
 npm run build    # type-check, then build into web/dist
 npm run wasm     # compile the Rust compiler for the browser (wasm32-unknown-unknown + wasm-pack)
 ```
@@ -91,11 +96,13 @@ sequenceDiagram
         UI->>W: run the module (3 s limit)
         W-->>UI: stdout and a memory snapshot at each print
         UI-->>You: Live WASM
-    else a stage still hits todo!()
+    else a later stage still hits todo!()
         UI->>C: compile_trace(source)
         C--xUI: panic
-        UI->>C: take_last_panic()
-        C-->>UI: which stage is unfinished
+        UI->>C: compile_trace(source, "typecheck" / "parse" / "lex"), fresh instance each
+        C-->>UI: the furthest stage that works
+        UI-->>You: Live tokens / tree, naming the stage that stopped
+    else even the lexer hits todo!()
         UI-->>You: Recorded Run, naming the unfinished stage
     else the compiler is not built yet
         UI-->>You: Recorded Run of the sample, labelled as such
@@ -111,6 +118,18 @@ sequenceDiagram
 | WASM Bytecode | Sections, a hex dump and the disassembly, linked byte for byte. |
 
 `⌘↵` run · `←` `→` step (`Shift` ×5) · `Space` play · `1` `2` `3` views · `⌘F` filter · `Esc` leave the editor. State lives in the URL. It works offline, honours reduced motion, is keyboard-operable throughout and adapts from phones to wide screens.
+
+Beyond the three views, the Memory header and cells carry five small readouts that appear only when there is something to say:
+
+| Readout | Shows |
+|---|---|
+| Write provenance | Hover a memory cell to see which source line and step last wrote it. Derived from the trace, so it works on recorded runs. |
+| Shareable moments | Pause mid-run and the URL gains `step=N`; the link reopens on that exact step. Output is deterministic, so it reproduces for anyone. |
+| Since last run | Ops, memory ops, writes and steps compared with the run a re-run replaced (gas needs an instrumented run). |
+| Showing | On a heap above 256 cells, the window drawn: the header cells plus a range that follows the writes. |
+| Bounds | The static limits of `kuro.bounds` (max ops, peak heap, provably bounded or not), once the analysis exists. |
+
+Planned: linking a source expression to its WASM instructions in both directions. It needs the `kuro.sites` map of the instrumented build.
 
 ## Forensics profile (planned)
 
@@ -142,10 +161,12 @@ With `--json`, every input produces exactly one document. Every key is always pr
 
 | Piece | Where | Contract |
 |---|---|---|
-| `compile_trace(source)` | `compiler/src/lib.rs` | JSON `ExecutionTrace`: `tokens`, `ast_json`, `wasm_bytes`, at most one diagnostic. `steps` and `stdout` stay empty. |
+| `compile_trace(source, up_to?)` | `compiler/src/lib.rs` | JSON `ExecutionTrace`: `tokens`, `ast_json`, `wasm_bytes`, at most one diagnostic. `steps` and `stdout` stay empty. `up_to` stops after `lex`, `parse` or `typecheck`. |
 | `compile_json(source, up_to)` | same | Output up to `lex`, `parse`, `typecheck` or `codegen`, keeping every artifact made before a failure. |
 | `take_last_panic()` | same | The last Rust panic's message; a `todo!()` names the unfinished stage. |
 | Spans | `token.rs` → `web/src/lib/ast.ts` | UTF-8 byte offsets; `line`/`col` 1-based. |
 | Host imports | `web/src/trace/worker.ts` | `env.print_int(i32)`, `env.print_float(f64)`. |
 | Snapshots | same | Before `main`, at each print, after return or trap; cell *i* is the `i32` at byte `4i`. |
+| Diagnostics | same | `line`/`col` 1-based; a host entry it cannot place (a trap, a timeout) uses 0 and marks no line. |
+| Optional fields | same | `call_stack` and `gas` per step, `bounds` per trace: omitted unless the run has them, and shown only when present. |
 | Types | `web/src/trace/types.ts` | Mirrors `compiler/src/trace.rs` field for field. |
