@@ -30,6 +30,8 @@ pub enum Severity {
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Diagnostic {
+    /// 1-based. The compiler always sets a position; a host may add entries with
+    /// line 0 when it cannot place them (a runtime trap, a timeout).
     pub line: u32,
     pub col: u32,
     pub severity: Severity,
@@ -85,6 +87,17 @@ pub struct ExecutionTrace {
     pub ast_json: serde_json::Value,
     pub wasm_bytes: Vec<u8>,
     pub steps: Vec<TraceStep>,
+    /// Static proof (`kuro.bounds`), present only once the analysis exists.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bounds: Option<Bounds>,
+}
+
+/// The `kuro.bounds` custom section: limits proven before a single instruction runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Bounds {
+    pub max_gas_cycles: u64,
+    pub peak_heap_bytes: u32,
+    pub is_provably_bounded: bool,
 }
 
 impl Diagnostic {
@@ -128,6 +141,7 @@ impl ExecutionTrace {
                 .unwrap_or(serde_json::Value::Null),
             wasm_bytes: output.wasm.clone().unwrap_or_default(),
             steps: Vec::new(),
+            bounds: None,
         }
     }
 }

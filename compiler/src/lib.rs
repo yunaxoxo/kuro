@@ -113,10 +113,12 @@ pub fn compile_pipeline(source: &str, up_to: Stage) -> CompileOutput {
 ///
 /// This is the function the end-to-end tests call.
 pub fn compile(source: &str) -> Result<Vec<u8>> {
-    let tokens = lexer::tokenize(source)?;
-    let mut program = parser::parse(tokens)?;
-    typeck::check(&mut program)?;
-    codegen::generate(&program)
+    // One pipeline for the tests and the workbench, so a new pass cannot reach one and not the other.
+    let output = compile_pipeline(source, Stage::Codegen);
+    match output.error {
+        Some(err) => Err(err),
+        None => Ok(output.wasm.unwrap_or_default()),
+    }
 }
 
 /// [`compile_pipeline`] with the result serialised to JSON.
@@ -134,10 +136,10 @@ pub fn compile_to_json(source: &str, up_to: Stage) -> String {
 }
 
 /// The compiler's contribution to the playground's execution trace: tokens,
-/// diagnostics, AST and module bytes. `steps` and `stdout` stay empty because
-/// they come from running the module in the host.
-pub fn compile_to_trace_json(source: &str) -> String {
-    let output = compile_pipeline(source, Stage::Codegen);
+/// diagnostics, AST and module bytes, up to and including `up_to`. `steps` and
+/// `stdout` stay empty because they come from running the module in the host.
+pub fn compile_to_trace_json(source: &str, up_to: Stage) -> String {
+    let output = compile_pipeline(source, up_to);
     let trace = trace::ExecutionTrace::from_output(source, &output);
     serde_json::to_string(&trace).unwrap_or_else(|_| "null".to_string())
 }
@@ -177,11 +179,13 @@ mod wasm_api {
         super::compile_to_json(source, stage)
     }
 
-    /// The whole pipeline as an `ExecutionTrace` JSON string (see `trace.rs`).
-    /// Panics like [`compile_json`].
+    /// The pipeline up to `up_to` (the whole pipeline when omitted) as an
+    /// `ExecutionTrace` JSON string (see `trace.rs`). Panics like [`compile_json`];
+    /// the workbench then retries with earlier stages to keep what already works.
     #[wasm_bindgen]
-    pub fn compile_trace(source: &str) -> String {
-        super::compile_to_trace_json(source)
+    pub fn compile_trace(source: &str, up_to: Option<String>) -> String {
+        let stage = up_to.as_deref().and_then(Stage::from_name).unwrap_or(Stage::Codegen);
+        super::compile_to_trace_json(source, stage)
     }
 
     /// The message of the last panic, clearing it. `undefined` in JS if no
